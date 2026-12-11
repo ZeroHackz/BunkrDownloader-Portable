@@ -1,5 +1,7 @@
-﻿<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-    <Package Name="Bunkr Downloader Portable GUI" Language="1033" Version="1.2.0" Manufacturer="ZeroHackz" UpgradeCode="f25e950d-edce-4c1c-a175-c296a196897c" InstallerVersion="200">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+    <!-- MSI versions only allow major/minor under 256, so the GUI's date
+         version 2026.12.11 is written here as 26.12.11. -->
+    <Package Name="Bunkr Downloader Portable GUI" Language="1033" Version="26.12.11" Manufacturer="ZeroHackz" UpgradeCode="f25e950d-edce-4c1c-a175-c296a196897c" InstallerVersion="200">
         <MajorUpgrade DowngradeErrorMessage="A newer version of Bunkr Downloader Portable GUI is already installed." />
         <MediaTemplate EmbedCab="yes" />
 
