@@ -171,3 +171,13 @@ Downloads/
 URLs.txt
 logs/
 session/
+
+# Local runtime state: the GUI writes this next to the exe on close, and it
+# contains the user's save paths and theme. Never commit it.
+settings.json
+
+# Real config file with the user's own paths; ship bunkr.toml.example instead.
+bunkr.toml
+
+# Local GUI preview captures used while judging screenshots.
+misc/gui/shots/

@@ -16,6 +16,7 @@ from tkinter import filedialog
 
 import customtkinter as ctk
 
+from src import gui_theme as theme
 from src.config import DOWNLOAD_FOLDER, MAX_RETRIES, MAX_WORKERS
 from src.version import __version__ as BACKEND_VERSION
 
@@ -23,14 +24,14 @@ GUI_VERSION = "2026.11.16"
 GITHUB_URL = "https://github.com/ZeroHackz/BunkrDownloader"
 
 # When running from a PyInstaller bundle, sys.executable is the GUI's own .exe
-# and there's no separate python.exe to invoke — instead we self-exec with the
+# and there's no separate python.exe to invoke. Instead we self-exec with the
 # `--gui-runner` sentinel to enter runner mode (see __main__ at the bottom).
 IS_FROZEN = getattr(sys, "frozen", False)
 
 
 def _child_python_exe():
     """Prefer pythonw.exe so the child has no console window. Only used when
-    running from source — never returns the bundled .exe."""
+    running from source, and never returns the bundled .exe."""
     exe = sys.executable
     base = os.path.dirname(exe)
     candidate = os.path.join(base, "pythonw.exe")
@@ -40,6 +41,66 @@ def _child_python_exe():
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
+
+PAD = theme.LG
+CARD_PAD = theme.LG
+CARD_INSET = theme.SM          # tighter padding for dense cards
+FIELD_LABEL_W = 118            # keeps paired fields starting at the same x
+FIELD_BTN_W = 84               # so Paste / Browse button pairs line up
+
+
+def _card(parent, **kw):
+    """White utility card: 18px radius, 1px hairline, no shadow."""
+    opts = dict(fg_color=theme.CANVAS, corner_radius=theme.R_LG,
+                border_width=1, border_color=theme.HAIRLINE)
+    opts.update(kw)
+    return ctk.CTkFrame(parent, **opts)
+
+
+def _label(parent, text, *, size=None, weight="normal", color=None, **kw):
+    return ctk.CTkLabel(parent, text=text,
+                        text_color=color or theme.INK_MUTED_48,
+                        font=theme.text(size or theme.F_CAPTION, weight), **kw)
+
+
+def _section(parent, text):
+    """Small card heading, like the Source / Output labels."""
+    return _label(parent, text, weight="bold", color=theme.INK_MUTED_80)
+
+
+def _entry(parent, **kw):
+    opts = dict(height=theme.CONTROL_H, corner_radius=theme.R_MD, border_width=1,
+                border_color=theme.HAIRLINE, fg_color=theme.CANVAS,
+                text_color=theme.INK, placeholder_text_color=theme.INK_MUTED_48,
+                font=theme.text(theme.F_BODY))
+    opts.update(kw)
+    return ctk.CTkEntry(parent, **opts)
+
+
+def _ghost_button(parent, text, command, *, width=90, danger=False, warning=False):
+    """Outlined pill, the secondary action grammar."""
+    if danger:
+        accent = theme.DANGER
+    elif warning:
+        accent = theme.WARNING
+    else:
+        accent = theme.PRIMARY
+    return ctk.CTkButton(
+        parent, text=text, command=command, width=width,
+        height=theme.CONTROL_H, corner_radius=theme.R_PILL,
+        fg_color=theme.CANVAS, hover_color=theme.CANVAS_PARCHMENT,
+        text_color=accent, border_width=1, border_color=accent,
+        font=theme.text(theme.F_BODY))
+
+
+def _primary_button(parent, text, command, *, width=140):
+    """Filled green pill: the go action in the green/amber/red set."""
+    return ctk.CTkButton(
+        parent, text=text, command=command, width=width,
+        height=theme.PRIMARY_H, corner_radius=theme.R_PILL,
+        fg_color=theme.SUCCESS, hover_color=theme.SUCCESS_HOVER,
+        text_color=theme.BODY_ON_ACCENT,
+        font=theme.text(theme.F_BODY, "bold"))
 
 
 def resource_path(relative_path):
@@ -63,6 +124,7 @@ DEFAULT_SETTINGS = {
     "no_download_folder": False,
     "external_console": False,
     "disable_server_check": False,
+    "theme": "dark",
 }
 
 
@@ -181,9 +243,9 @@ class DownloaderUI(ctk.CTk):
     def __init__(self):
         super().__init__()
 
-        self.title("Bunkr Downloader")
-        self.geometry("700x720")
-        self.minsize(600, 580)
+        self.title(f"Bunkr Downloader v{GUI_VERSION}")
+        self.geometry("780x740")
+        self.minsize(680, 660)
         self._stop_requested = False      # Pause: skip remaining URLs after current
         self._force_stop = False          # Stop: hard-kill current download
         self._worker_thread = None        # Worker thread running _run_batch
@@ -197,25 +259,61 @@ class DownloaderUI(ctk.CTk):
 
         self.after(200, self._set_window_icon)
 
-        self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(0, weight=1)
-
-        # Shared StringVar for download destination (Download tab + Settings tab stay in sync).
-        # Left blank by default so the backend uses its own './Downloads/' — pre-filling
-        # this with "Downloads" would pass --custom-path Downloads, and the backend
-        # would create Downloads/Downloads/<album>/.
+        # Load settings first: the saved theme has to be applied before any
+        # widget exists, or every (light, dark) colour pair resolves wrong.
         self._settings = load_settings()
+        ctk.set_appearance_mode(self._settings.get("theme", "dark"))
         self._settings["max_workers"] = _clamp_int(self._settings["max_workers"], 1, 5, MAX_WORKERS)
         self._settings["max_retries"] = _clamp_int(self._settings["max_retries"], 1, 10, MAX_RETRIES)
         self.dest_var = ctk.StringVar(value=self._settings["download_folder"])
 
-        # Tab view
-        self.tabs = ctk.CTkTabview(self)
-        self.tabs.grid(row=0, column=0, padx=16, pady=(16, 8), sticky="nsew")
+        self.configure(fg_color=theme.CANVAS_PARCHMENT)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
 
-        self.tab_dl = self.tabs.add("  Download  ")
-        self.tab_settings = self.tabs.add("  Settings  ")
-        self.tab_about = self.tabs.add("  About  ")
+        # Shared StringVar for download destination (Download tab + Settings tab stay in sync).
+        # Left blank by default so the backend uses its own './Downloads/'. Pre-filling
+        # this with "Downloads" would pass --custom-path Downloads, and the backend
+        # would create Downloads/Downloads/<album>/.
+
+        # ── Header ───────────────────────────────────────────────────────────
+        header = ctk.CTkFrame(self, fg_color="transparent")
+        header.grid(row=0, column=0, sticky="ew", padx=PAD, pady=(PAD, theme.SM))
+        header.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(header, text="Bunkr Downloader", text_color=theme.INK,
+                     font=theme.display(theme.F_HERO)).grid(row=0, column=0, sticky="w")
+        _label(header, f"Version {GUI_VERSION}").grid(
+            row=0, column=1, sticky="e", padx=(0, theme.SM))
+
+        self.theme_btn = ctk.CTkButton(
+            header, text=self._theme_glyph(),
+            width=theme.ICON_BTN, height=theme.ICON_BTN,
+            corner_radius=theme.ICON_BTN // 2, command=self._toggle_theme,
+            fg_color="transparent", hover_color=theme.DIVIDER_SOFT,
+            text_color=theme.INK, border_width=1, border_color=theme.HAIRLINE,
+            font=theme.text(19))
+        self.theme_btn.grid(row=0, column=2, sticky="e")
+
+        # ── Tabs, styled as a segmented control ──────────────────────────────
+        self.tabs = ctk.CTkTabview(
+            self,
+            fg_color=theme.CANVAS_PARCHMENT,
+            border_width=0,
+            corner_radius=theme.R_SM,
+            anchor="w",
+            segmented_button_fg_color=theme.SEGMENT_TRACK,
+            segmented_button_selected_color=theme.SEGMENT_THUMB,
+            segmented_button_selected_hover_color=theme.SEGMENT_THUMB,
+            segmented_button_unselected_color=theme.SEGMENT_TRACK,
+            segmented_button_unselected_hover_color=theme.DIVIDER_SOFT,
+            text_color=theme.INK,
+        )
+        self.tabs.grid(row=1, column=0, padx=PAD, pady=(0, theme.SM), sticky="nsew")
+
+        self.tab_dl = self.tabs.add("Download")
+        self.tab_settings = self.tabs.add("Settings")
+        self.tab_about = self.tabs.add("About")
 
         self._build_download_tab()
         self._build_settings_tab()
@@ -224,11 +322,12 @@ class DownloaderUI(ctk.CTk):
         # Must call after tabs are built (accesses self.mode)
         self._toggle_mode()
 
-        # Status bar
+        # ── Status bar ───────────────────────────────────────────────────────
         self.status_var = ctk.StringVar(value="Ready")
         ctk.CTkLabel(self, textvariable=self.status_var, anchor="w",
-                     text_color="gray60").grid(
-            row=1, column=0, padx=20, pady=(0, 10), sticky="ew")
+                     text_color=theme.INK_MUTED_48,
+                     font=theme.text(theme.F_CAPTION)).grid(
+            row=2, column=0, padx=PAD + theme.XXS, pady=(0, theme.SM), sticky="ew")
 
         # Redirect stdout so downloader print() output flows into the log
         sys.stdout = IORedirector(self.log, self)
@@ -251,251 +350,288 @@ class DownloaderUI(ctk.CTk):
     def _build_download_tab(self):
         tab = self.tab_dl
         tab.grid_columnconfigure(0, weight=1)
-        tab.grid_rowconfigure(6, weight=1)
+        tab.grid_rowconfigure(4, weight=1)
 
-        # Mode toggle
-        mode_frame = ctk.CTkFrame(tab)
-        mode_frame.grid(row=0, column=0, padx=0, pady=(0, 10), sticky="ew")
-        ctk.CTkLabel(mode_frame, text="Download mode:").pack(
-            side="left", padx=(12, 8), pady=10)
+        # Mode selector
+        mode_card = _card(tab)
+        mode_card.grid(row=0, column=0, padx=0, pady=(0, theme.XS), sticky="ew")
+        _section(mode_card, "Download mode").pack(
+            side="left", padx=(CARD_INSET, theme.SM), pady=theme.XS)
         self.mode = ctk.StringVar(value="url")
-        ctk.CTkRadioButton(mode_frame, text="Single URL",
-                           variable=self.mode, value="url",
-                           command=self._toggle_mode).pack(side="left", padx=8, pady=10)
-        ctk.CTkRadioButton(mode_frame, text="Batch from file",
-                           variable=self.mode, value="file",
-                           command=self._toggle_mode).pack(side="left", padx=8, pady=10)
+        for text, value in (("Single URL", "url"), ("Batch from file", "file")):
+            ctk.CTkRadioButton(
+                mode_card, text=text, variable=self.mode, value=value,
+                command=self._toggle_mode,
+                fg_color=theme.PRIMARY_SOLID, hover_color=theme.PRIMARY_HOVER,
+                border_color=theme.INK_MUTED_48, text_color=theme.INK,
+                radiobutton_width=16, radiobutton_height=16,
+                font=theme.text(theme.F_BODY)).pack(
+                side="left", padx=(0, theme.MD), pady=theme.XS)
 
-        # URL input frame
-        self.url_frame = ctk.CTkFrame(tab)
-        self.url_frame.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(self.url_frame,
-                     text="Bunkr URL:").grid(
-            row=0, column=0, columnspan=2, padx=12, pady=(10, 2), sticky="w")
-        self.url_entry = ctk.CTkEntry(
-            self.url_frame, placeholder_text="Paste a Bunkr album or file URL here…")
-        self.url_entry.grid(row=1, column=0, padx=(12, 6), pady=(0, 10), sticky="ew")
-        ctk.CTkButton(self.url_frame, text="Paste", width=70,
-                      fg_color="#c0392b", hover_color="#922b21",
-                      command=self._paste_url).grid(
-            row=1, column=1, padx=(0, 12), pady=(0, 10))
+        # Source and destination share one card, so both fields come out the same
+        # width and both buttons line up on the right edge.
+        src_card = _card(tab)
+        src_card.grid(row=1, column=0, padx=0, pady=(0, theme.SM), sticky="ew")
+        src_card.grid_columnconfigure(0, weight=1)
 
-        # Batch file input frame
-        self.file_frame = ctk.CTkFrame(tab)
-        self.file_frame.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(self.file_frame,
-                     text="URL list file (.txt — one URL per line):").grid(
-            row=0, column=0, columnspan=2, padx=12, pady=(10, 2), sticky="w")
-        self.file_entry = ctk.CTkEntry(
-            self.file_frame, placeholder_text="Click Browse to select a .txt file…")
-        self.file_entry.grid(row=1, column=0, padx=(12, 6), pady=(0, 10), sticky="ew")
-        ctk.CTkButton(self.file_frame, text="Browse", width=80,
-                      command=self._browse_input_file).grid(
-            row=1, column=1, padx=(0, 12), pady=(0, 10))
+        def make_row(r, label, *, button_text, command, placeholder="",
+                     textvariable=None, danger=False, top=False, bottom=False):
+            """One label + field + button row. The widgets are children of the row
+            frame: gridding a child of the card into the row would drop it into
+            the card's own grid instead."""
+            row = ctk.CTkFrame(src_card, fg_color="transparent")
+            row.grid(row=r, column=0, sticky="ew", padx=CARD_INSET,
+                     pady=((CARD_INSET if top else theme.XXS),
+                           (CARD_INSET if bottom else theme.XXS)))
+            row.grid_columnconfigure(1, weight=1)
+            _label(row, label, size=theme.F_BODY, color=theme.INK,
+                   width=FIELD_LABEL_W, anchor="w").grid(
+                row=0, column=0, padx=(0, theme.SM))
+            entry = _entry(row, placeholder_text=placeholder,
+                           textvariable=textvariable)
+            entry.grid(row=0, column=1, sticky="ew")
+            _ghost_button(row, button_text, command, width=FIELD_BTN_W,
+                          danger=danger).grid(row=0, column=2, padx=(theme.XS, 0))
+            return row, entry
 
-        # Download destination
-        dest_frame = ctk.CTkFrame(tab)
-        dest_frame.grid(row=2, column=0, padx=0, pady=(0, 10), sticky="ew")
-        dest_frame.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(dest_frame, text="Save downloads to:").grid(
-            row=0, column=0, columnspan=2, padx=12, pady=(10, 2), sticky="w")
-        ctk.CTkEntry(dest_frame, textvariable=self.dest_var,
-                     placeholder_text=f"Default: ./{DOWNLOAD_FOLDER}/  (click Browse to change)").grid(
-            row=1, column=0, padx=(12, 6), pady=(0, 10), sticky="ew")
-        ctk.CTkButton(dest_frame, text="Browse", width=80,
-                      command=self._browse_dest_dir).grid(
-            row=1, column=1, padx=(0, 12), pady=(0, 10))
+        self.url_frame, self.url_entry = make_row(
+            0, "Bunkr URL",
+            placeholder="Paste a Bunkr album or file URL here…",
+            button_text="Paste", command=self._paste_url, danger=True, top=True)
+
+        self.file_frame, self.file_entry = make_row(
+            0, "URL list file",
+            placeholder="Click Browse to select a .txt file…",
+            button_text="Browse", command=self._browse_input_file, top=True)
+
+        self.dest_row, _ = make_row(
+            1, "Save downloads to",
+            textvariable=self.dest_var,
+            button_text="Browse", command=self._browse_dest_dir)
+
+        # This field is bound to a StringVar, and Tk suppresses placeholders for
+        # bound entries, so the default is stated here instead.
+        _label(src_card,
+               f"Leave blank to save into ./{DOWNLOAD_FOLDER}/ next to the app.",
+               size=theme.F_FINE).grid(
+            row=2, column=0, sticky="w", padx=CARD_INSET,
+            pady=(0, CARD_INSET))
 
         # Action buttons
         btn_frame = ctk.CTkFrame(tab, fg_color="transparent")
-        btn_frame.grid(row=3, column=0, padx=0, pady=(0, 8), sticky="ew")
-        self.run_btn = ctk.CTkButton(btn_frame, text="▶  Download",
-                                     height=40,
-                                     font=ctk.CTkFont(size=15, weight="bold"),
-                                     command=self._start_download)
-        self.run_btn.pack(side="left", padx=(0, 10))
-        self.pause_btn = ctk.CTkButton(btn_frame, text="❚❚  Pause",
-                                       height=40, width=100,
-                                       fg_color="#d97706", hover_color="#b45309",
-                                       state="disabled",
-                                       command=self._pause)
-        self.pause_btn.pack(side="left", padx=(0, 10))
-        self.stop_btn = ctk.CTkButton(btn_frame, text="■  Stop",
-                                      height=40, width=100,
-                                      fg_color="#c0392b", hover_color="#922b21",
-                                      state="disabled",
-                                      command=self._stop)
-        self.stop_btn.pack(side="left", padx=(0, 10))
-        self.open_btn = ctk.CTkButton(btn_frame, text="Open folder",
-                                      height=40, width=130,
-                                      fg_color="gray30", hover_color="gray40",
-                                      command=self._open_dest)
-        self.open_btn.pack(side="left")
+        btn_frame.grid(row=2, column=0, padx=0, pady=(0, theme.SM), sticky="ew")
+        self.run_btn = _primary_button(btn_frame, "Download", self._start_download,
+                                       width=150)
+        self.run_btn.pack(side="left")
+        self.pause_btn = _ghost_button(btn_frame, "Pause", self._pause, width=100,
+                                       warning=True)
+        self.pause_btn.configure(state="disabled")
+        self.pause_btn.pack(side="left", padx=(theme.XS, 0))
+        self.stop_btn = _ghost_button(btn_frame, "Stop", self._stop, width=100,
+                                      danger=True)
+        self.stop_btn.configure(state="disabled")
+        self.stop_btn.pack(side="left", padx=(theme.XS, 0))
+        self.open_btn = _ghost_button(btn_frame, "Open folder", self._open_dest,
+                                      width=130)
+        self.open_btn.configure(text_color=theme.INK, border_color=theme.HAIRLINE)
+        self.open_btn.pack(side="right")
 
-        # Progress bar (indeterminate while running)
-        self.progress = ctk.CTkProgressBar(tab, mode="indeterminate")
-        self.progress.grid(row=4, column=0, padx=0, pady=(0, 6), sticky="ew")
+        # Progress bar (switched to indeterminate while a download runs). Idle it
+        # is the same colour as its track, so no stray dot shows before a run.
+        self.progress = ctk.CTkProgressBar(
+            tab, mode="determinate", height=6, corner_radius=theme.R_PILL,
+            fg_color=theme.DIVIDER_SOFT, progress_color=theme.DIVIDER_SOFT)
+        self.progress.grid(row=3, column=0, padx=0, pady=(0, theme.SM), sticky="ew")
         self.progress.set(0)
 
-        # Log output — dark, monospace, expands to fill space
-        self.log = ctk.CTkTextbox(tab,
-                                  font=ctk.CTkFont(family="Consolas", size=10),
-                                  fg_color="#1a1a1a", text_color="#d4d4d4",
-                                  wrap="word")
-        self.log.grid(row=6, column=0, padx=0, pady=(0, 4), sticky="nsew")
+        # Log card
+        log_card = _card(tab)
+        log_card.grid(row=4, column=0, padx=0, pady=0, sticky="nsew")
+        log_card.grid_columnconfigure(0, weight=1)
+        log_card.grid_rowconfigure(1, weight=1)
+        _section(log_card, "Activity").grid(
+            row=0, column=0, sticky="w", padx=CARD_INSET, pady=(theme.SM, theme.XS))
+
+        # Activity is the largest box: it carries the live file list and the
+        # backend console output. The height here is only its floor, so the row
+        # can shrink on small windows without pushing the status bar off-screen.
+        self.log = ctk.CTkTextbox(
+            log_card, font=theme.mono(theme.F_FINE),
+            fg_color=theme.CANVAS, text_color=theme.INK_MUTED_80,
+            corner_radius=theme.R_MD, border_width=0, wrap="word", height=150)
+        self.log.grid(row=1, column=0, padx=theme.SM, pady=(0, theme.SM), sticky="nsew")
         self.log.configure(state="disabled")
 
-        # Color tags for the log textbox (uses underlying Tk Text widget)
-        self.log.tag_config("header", foreground="#7dd3fc")
-        self.log.tag_config("ok", foreground="#86efac")
-        self.log.tag_config("fail", foreground="#fca5a5")
-        self.log.tag_config("skip", foreground="#b5f97a")
-        self.log.tag_config("dim", foreground="#6b7280")
+        # Color tags for the log textbox (plain Tk, so colours must be resolved)
+        self._apply_log_tags()
 
     def _build_settings_tab(self):
         tab = self.tab_settings
-        tab.grid_columnconfigure(1, weight=1)
+        tab.grid_columnconfigure(0, weight=1)
+        tab.grid_rowconfigure(0, weight=1)
 
-        row = 0
+        # Settings are taller than the tab, so keep them scrollable instead of
+        # clipping the last card. A fixed height request is important: otherwise
+        # the frame asks for its full content height and pushes the status bar
+        # out of the window.
+        scroll = ctk.CTkScrollableFrame(tab, fg_color="transparent",
+                                        corner_radius=0, height=320)
+        scroll.grid(row=0, column=0, sticky="nsew")
+        scroll.grid_columnconfigure(0, weight=1)
 
-        def section(text, r):
-            ctk.CTkLabel(tab, text=text,
-                         font=ctk.CTkFont(size=13, weight="bold"),
-                         text_color="gray70").grid(
-                row=r, column=0, columnspan=2, padx=4, pady=(18, 6), sticky="w")
+        def row_of(card, r, label, widget):
+            _label(card, label, size=theme.F_BODY, color=theme.INK).grid(
+                row=r, column=0, padx=(CARD_PAD, theme.SM),
+                pady=theme.XXS, sticky="w")
+            widget.grid(row=r, column=1, padx=(0, CARD_PAD),
+                        pady=theme.XXS, sticky="ew")
 
-        # ── Download ──────────────────────────────────────────────────────────
-        section("Download", row)
-        row += 1
+        def slider_of(card, r, label, attr, value, command, low, high, steps):
+            frame = ctk.CTkFrame(card, fg_color="transparent")
+            frame.grid_columnconfigure(0, weight=1)
+            slider = ctk.CTkSlider(
+                frame, from_=low, to=high, number_of_steps=steps,
+                command=command, height=18, corner_radius=theme.R_PILL,
+                fg_color=theme.DIVIDER_SOFT, progress_color=theme.PRIMARY,
+                button_color=theme.CANVAS, button_hover_color=theme.CANVAS_PARCHMENT,
+                border_width=2, border_color=theme.HAIRLINE)
+            slider.set(value)
+            slider.grid(row=0, column=0, sticky="ew")
+            number = ctk.CTkLabel(frame, text=str(value), width=24,
+                                  text_color=theme.INK, font=theme.text(theme.F_BODY))
+            number.grid(row=0, column=1, padx=(theme.XS, 0))
+            setattr(self, attr + "_slider", slider)
+            setattr(self, attr + "_label", number)
+            row_of(card, r, label, frame)
 
-        ctk.CTkLabel(tab, text="Default save folder:", anchor="w").grid(
-            row=row, column=0, padx=(4, 8), pady=4, sticky="w")
-        dest_row = ctk.CTkFrame(tab, fg_color="transparent")
-        dest_row.grid(row=row, column=1, padx=(0, 4), pady=4, sticky="ew")
+        def checkbox_of(card, r, text, var):
+            ctk.CTkCheckBox(
+                card, text=text, variable=var,
+                fg_color=theme.PRIMARY_SOLID, hover_color=theme.PRIMARY_HOVER,
+                border_color=theme.INK_MUTED_48, text_color=theme.INK,
+                font=theme.text(theme.F_BODY), checkbox_width=18,
+                checkbox_height=18, corner_radius=theme.XXS).grid(
+                row=r, column=0, columnspan=2, sticky="w",
+                padx=CARD_PAD, pady=theme.XXS)
+
+        # ── Download ─────────────────────────────────────────────────────────
+        dl = _card(scroll)
+        dl.grid(row=0, column=0, sticky="ew", pady=(0, theme.SM))
+        dl.grid_columnconfigure(1, weight=1)
+
+        _section(dl, "Download").grid(
+            row=0, column=0, columnspan=2, sticky="w",
+            padx=CARD_PAD, pady=(CARD_PAD, theme.XS))
+
+        dest_row = ctk.CTkFrame(dl, fg_color="transparent")
         dest_row.grid_columnconfigure(0, weight=1)
-        ctk.CTkEntry(dest_row, textvariable=self.dest_var,
-                     placeholder_text=f"Default: ./{DOWNLOAD_FOLDER}/  —  click Browse to change").grid(
-            row=0, column=0, padx=(0, 6), sticky="ew")
-        ctk.CTkButton(dest_row, text="Browse", width=80,
-                      command=self._browse_dest_dir).grid(row=0, column=1)
-        row += 1
+        _entry(dest_row, textvariable=self.dest_var,
+               placeholder_text=f"Default: ./{DOWNLOAD_FOLDER}/  (click Browse to change)").grid(
+            row=0, column=0, padx=(0, theme.XS), sticky="ew")
+        _ghost_button(dest_row, "Browse", self._browse_dest_dir, width=90).grid(
+            row=0, column=1)
+        row_of(dl, 1, "Default save folder", dest_row)
 
-        ctk.CTkLabel(tab, text="Max concurrent downloads:", anchor="w").grid(
-            row=row, column=0, padx=(4, 8), pady=4, sticky="w")
-        workers_frame = ctk.CTkFrame(tab, fg_color="transparent")
-        workers_frame.grid(row=row, column=1, padx=(0, 4), pady=4, sticky="ew")
-        self.workers_label = ctk.CTkLabel(workers_frame,
-                                          text=str(self._settings["max_workers"]), width=24)
-        self.workers_label.pack(side="right")
-        self.workers_slider = ctk.CTkSlider(workers_frame, from_=1, to=5,
-                                            number_of_steps=4,
-                                            command=self._on_workers_change)
-        self.workers_slider.set(self._settings["max_workers"])
-        self.workers_slider.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        row += 1
+        slider_of(dl, 2, "Max concurrent downloads", "workers",
+                  self._settings["max_workers"], self._on_workers_change, 1, 5, 4)
 
-        # ── File filters ──────────────────────────────────────────────────────
-        section("File filters", row)
-        row += 1
+        _label(dl, "Leave blank to use the folder next to the app.", size=theme.F_FINE).grid(
+            row=3, column=0, columnspan=2, sticky="w",
+            padx=CARD_PAD, pady=(theme.XS, CARD_PAD))
 
-        ctk.CTkLabel(tab, text="Include only (keywords):", anchor="w").grid(
-            row=row, column=0, padx=(4, 8), pady=4, sticky="w")
-        self.settings_include = ctk.CTkEntry(
-            tab, placeholder_text="e.g.  mp4  jpg  png  — leave blank for everything")
-        self.settings_include.grid(row=row, column=1, padx=(0, 4), pady=4, sticky="ew")
+        # ── File filters ─────────────────────────────────────────────────────
+        filt = _card(scroll)
+        filt.grid(row=1, column=0, sticky="ew", pady=(0, theme.SM))
+        filt.grid_columnconfigure(1, weight=1)
+
+        _section(filt, "File filters").grid(
+            row=0, column=0, columnspan=2, sticky="w",
+            padx=CARD_PAD, pady=(CARD_PAD, theme.XS))
+
+        self.settings_include = _entry(
+            filt, placeholder_text="e.g. mp4 jpg png (leave blank for everything)")
         if self._settings["include"]:
             self.settings_include.insert(0, self._settings["include"])
-        row += 1
+        row_of(filt, 1, "Include only", self.settings_include)
 
-        ctk.CTkLabel(tab, text="Exclude (keywords):", anchor="w").grid(
-            row=row, column=0, padx=(4, 8), pady=4, sticky="w")
-        self.settings_exclude = ctk.CTkEntry(
-            tab, placeholder_text="e.g.  .thumb  preview  sample")
-        self.settings_exclude.grid(row=row, column=1, padx=(0, 4), pady=4, sticky="ew")
+        self.settings_exclude = _entry(
+            filt, placeholder_text="e.g. .thumb preview sample")
         if self._settings["exclude"]:
             self.settings_exclude.insert(0, self._settings["exclude"])
-        row += 1
+        row_of(filt, 2, "Exclude", self.settings_exclude)
 
-        ctk.CTkLabel(tab,
-                     text="Space-separated keywords. Leave both blank to download everything.",
-                     text_color="gray50",
-                     font=ctk.CTkFont(size=11)).grid(
-            row=row, column=0, columnspan=2, padx=4, pady=(2, 0), sticky="w")
-        row += 1
+        _label(filt, "Space separated keywords. Leave both blank to download everything.",
+               size=theme.F_FINE).grid(
+            row=3, column=0, columnspan=2, sticky="w",
+            padx=CARD_PAD, pady=(theme.XS, CARD_PAD))
 
-        # ── Advanced ──────────────────────────────────────────────────────────
-        section("Advanced", row)
-        row += 1
+        # ── Advanced ─────────────────────────────────────────────────────────
+        adv = _card(scroll)
+        adv.grid(row=2, column=0, sticky="ew", pady=(0, theme.SM))
+        adv.grid_columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(tab, text="Max retries per file:", anchor="w").grid(
-            row=row, column=0, padx=(4, 8), pady=4, sticky="w")
-        retries_frame = ctk.CTkFrame(tab, fg_color="transparent")
-        retries_frame.grid(row=row, column=1, padx=(0, 4), pady=4, sticky="ew")
-        self.retries_label = ctk.CTkLabel(retries_frame,
-                                          text=str(self._settings["max_retries"]), width=24)
-        self.retries_label.pack(side="right")
-        self.retries_slider = ctk.CTkSlider(retries_frame, from_=1, to=10,
-                                            number_of_steps=9,
-                                            command=self._on_retries_change)
-        self.retries_slider.set(self._settings["max_retries"])
-        self.retries_slider.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        row += 1
+        _section(adv, "Advanced").grid(
+            row=0, column=0, columnspan=2, sticky="w",
+            padx=CARD_PAD, pady=(CARD_PAD, theme.XS))
+
+        slider_of(adv, 1, "Max retries per file", "retries",
+                  self._settings["max_retries"], self._on_retries_change, 1, 10, 9)
 
         self.opt_no_disk_check = ctk.BooleanVar(value=self._settings["no_disk_check"])
-        ctk.CTkCheckBox(tab, text="Skip disk space check before downloading",
-                        variable=self.opt_no_disk_check).grid(
-            row=row, column=0, columnspan=2, padx=4, pady=4, sticky="w")
-        row += 1
+        checkbox_of(adv, 2, "Skip disk space check before downloading",
+                    self.opt_no_disk_check)
 
-        self.opt_disable_server_check = ctk.BooleanVar(value=self._settings["disable_server_check"])
-        ctk.CTkCheckBox(tab, text="Skip server status check (download from offline-marked domains)",
-                        variable=self.opt_disable_server_check).grid(
-            row=row, column=0, columnspan=2, padx=4, pady=4, sticky="w")
-        row += 1
+        self.opt_disable_server_check = ctk.BooleanVar(
+            value=self._settings["disable_server_check"])
+        checkbox_of(adv, 3,
+                    "Skip server status check (download from offline-marked domains)",
+                    self.opt_disable_server_check)
 
         self.opt_no_dl_folder = ctk.BooleanVar(value=self._settings["no_download_folder"])
-        ctk.CTkCheckBox(tab,
-                        text='Skip the "Downloads" subfolder when using the default path '
-                             "(a custom save folder already skips it automatically)",
-                        variable=self.opt_no_dl_folder).grid(
-            row=row, column=0, columnspan=2, padx=4, pady=4, sticky="w")
-        row += 1
+        checkbox_of(adv, 4, 'Skip the "Downloads" subfolder when using the default path',
+                    self.opt_no_dl_folder)
 
         self.opt_external_console = ctk.BooleanVar(value=self._settings["external_console"])
-        ctk.CTkCheckBox(
-            tab,
-            text="Show detailed CLI window during downloads "
-                 "(opens a separate console with full progress bars)",
-            variable=self.opt_external_console).grid(
-            row=row, column=0, columnspan=2, padx=4, pady=4, sticky="w")
+        checkbox_of(adv, 5, "Show detailed CLI window during downloads",
+                    self.opt_external_console)
+
+        _label(adv, "A custom save folder already skips the Downloads subfolder. "
+                    "The CLI window opens a separate console with full progress bars.",
+               size=theme.F_FINE).grid(
+            row=6, column=0, columnspan=2, sticky="w",
+            padx=CARD_PAD, pady=(theme.XS, CARD_PAD))
 
     def _build_about_tab(self):
         tab = self.tab_about
         tab.grid_columnconfigure(0, weight=1)
+        tab.grid_rowconfigure(0, weight=1)
 
-        ctk.CTkLabel(tab, text="Bunkr Downloader",
-                     font=ctk.CTkFont(size=26, weight="bold")).grid(
-            row=0, column=0, pady=(30, 4))
-        ctk.CTkLabel(tab, text=f"GUI v{GUI_VERSION}  ·  by ZeroHackz",
-                     font=ctk.CTkFont(size=13), text_color="gray60").grid(
-            row=1, column=0, pady=(0, 4))
-        ctk.CTkLabel(tab, text=f"Backend v{BACKEND_VERSION}",
-                     font=ctk.CTkFont(size=11), text_color="gray50").grid(
-            row=2, column=0, pady=(0, 20))
+        wrap = ctk.CTkFrame(tab, fg_color="transparent")
+        wrap.grid(row=0, column=0, sticky="n")
+        wrap.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(tab,
-                     text="A clean GUI for downloading Bunkr albums and files.\n"
-                          "Supports both single URLs and batch downloads from a text file.",
-                     wraplength=480, justify="center").grid(
-            row=3, column=0, pady=(0, 28))
+        ctk.CTkLabel(wrap, text="Bunkr Downloader", text_color=theme.INK,
+                     font=theme.display(theme.F_DISPLAY)).grid(
+            row=0, column=0, pady=(theme.XXL, theme.XXS))
+        _label(wrap, f"GUI {GUI_VERSION}  ·  by ZeroHackz",
+               size=theme.F_CAPTION, color=theme.INK_MUTED_48).grid(
+            row=1, column=0, pady=(0, theme.XXS))
+        _label(wrap, f"Backend {BACKEND_VERSION}",
+               size=theme.F_FINE, color=theme.INK_MUTED_48).grid(
+            row=2, column=0, pady=(0, theme.LG))
 
-        ctk.CTkButton(tab, text="View on GitHub →",
-                      fg_color="gray25", hover_color="gray35",
-                      command=lambda: webbrowser.open(GITHUB_URL)).grid(
-            row=4, column=0, pady=6)
+        _label(wrap,
+               "A clean GUI for downloading Bunkr albums and files.\n"
+               "Supports both single URLs and batch downloads from a text file.",
+               size=theme.F_BODY, color=theme.INK_MUTED_80,
+               wraplength=430, justify="center").grid(
+            row=3, column=0, pady=(0, theme.LG))
 
-        ctk.CTkLabel(tab, text="MIT License", text_color="gray50").grid(
-            row=5, column=0, pady=(24, 0))
+        _ghost_button(wrap, "View on GitHub", lambda: webbrowser.open(GITHUB_URL),
+                      width=170).grid(row=4, column=0, pady=theme.XS)
+
+        _label(wrap, "MIT License", size=theme.F_FINE).grid(
+            row=5, column=0, pady=(theme.LG, 0))
 
     # ─────────────────────────────────────────────────────────────────────────
     # UI helpers
@@ -516,12 +652,14 @@ class DownloaderUI(ctk.CTk):
             pass
 
     def _toggle_mode(self):
+        # grid_remove/grid keeps the row options set in _build_download_tab,
+        # so swapping the row does not lose its padding.
         if self.mode.get() == "url":
-            self.url_frame.grid(row=1, column=0, padx=0, pady=(0, 10), sticky="ew")
-            self.file_frame.grid_forget()
+            self.file_frame.grid_remove()
+            self.url_frame.grid()
         else:
-            self.file_frame.grid(row=1, column=0, padx=0, pady=(0, 10), sticky="ew")
-            self.url_frame.grid_forget()
+            self.url_frame.grid_remove()
+            self.file_frame.grid()
 
     def _paste_url(self):
         try:
@@ -548,7 +686,7 @@ class DownloaderUI(ctk.CTk):
         _open_in_file_manager(d)
 
     def _refresh_album_status(self):
-        """Update the bottom status bar — safe to call from any thread."""
+        """Update the bottom status bar, safe to call from any thread."""
         with self._active_lock:
             done = self._album_done
             total = self._album_total
@@ -580,14 +718,44 @@ class DownloaderUI(ctk.CTk):
             "no_download_folder": bool(self.opt_no_dl_folder.get()),
             "external_console": bool(self.opt_external_console.get()),
             "disable_server_check": bool(self.opt_disable_server_check.get()),
+            "theme": self._current_theme(),
         }
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # Theme
+    # ─────────────────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _current_theme() -> str:
+        return "dark" if ctk.get_appearance_mode().lower() == "dark" else "light"
+
+    def _theme_glyph(self) -> str:
+        """Moon while light (click for dark), sun while dark."""
+        return "☾" if self._current_theme() == "light" else "☀"
+
+    def _toggle_theme(self):
+        new = "light" if self._current_theme() == "dark" else "dark"
+        ctk.set_appearance_mode(new)
+        self.theme_btn.configure(text="☾" if new == "light" else "☀")
+        self._apply_log_tags()
+        save_settings(self._collect_settings())
+
+    def _apply_log_tags(self):
+        """Plain Tk text tags cannot take (light, dark) pairs, so resolve them.
+        Re-run on every theme toggle to keep the log readable."""
+        for tag, colour in (("header", theme.LOG_HEADER),
+                            ("ok", theme.LOG_OK),
+                            ("fail", theme.LOG_FAIL),
+                            ("skip", theme.LOG_SKIP),
+                            ("dim", theme.LOG_DIM)):
+            self.log.tag_config(tag, foreground=theme.resolve(colour))
 
     def _on_close(self):
         save_settings(self._collect_settings())
         self.destroy()
 
     def _log(self, text, tag=None):
-        """Append text to the log textbox — safe to call from any thread."""
+        """Append text to the log textbox, safe to call from any thread."""
         def _append():
             self.log.configure(state="normal")
             if tag:
@@ -599,7 +767,7 @@ class DownloaderUI(ctk.CTk):
         self.after(0, _append)
 
     def _set_running(self, running: bool):
-        """Update button/progress states — safe to call from any thread."""
+        """Update button/progress states, safe to call from any thread."""
         def _update():
             if running:
                 self.run_btn.configure(state="disabled")
@@ -666,7 +834,7 @@ class DownloaderUI(ctk.CTk):
         are skipped automatically on the next run.
         """
         self._stop_requested = True
-        self._log("\n[Pause requested — current download will finish, then stop.]\n",
+        self._log("\n[Pause requested. Current download will finish, then stop.]\n",
                   tag="dim")
         self.status_var.set("Pausing…")
 
@@ -679,7 +847,7 @@ class DownloaderUI(ctk.CTk):
         """
         self._stop_requested = True
         self._force_stop = True
-        self._log("\n[Force stop — killing current download.]\n", tag="fail")
+        self._log("\n[Force stop. Killing current download.]\n", tag="fail")
         self.status_var.set("Stopping…")
         if self._active_proc is not None:
             try:
@@ -751,7 +919,7 @@ class DownloaderUI(ctk.CTk):
                 self._refresh_album_status()
                 continue
 
-            # Plain log line from the backend — colorize via the IORedirector
+            # Plain log line from the backend. Colorize via the IORedirector
             # classifier logic (same keywords).
             lower = line.lower()
             if "download failed" in lower or "error" in lower or "exceeded" in lower:
@@ -785,10 +953,10 @@ class DownloaderUI(ctk.CTk):
 
         for i, url in enumerate(urls):
             if self._stop_requested:
-                self._log(f"\n[Stopped — skipping {total - i} remaining URL(s)]\n",
+                self._log(f"\n[Stopped. Skipping {total - i} remaining URL(s)]\n",
                           tag="dim")
                 self.after(0, lambda: self.status_var.set(
-                    f"Stopped — {completed} done, {failed} failed"))
+                    f"Stopped. {completed} done, {failed} failed"))
                 break
 
             # Reset per-album counters; the LiveManager patch will fill in the
@@ -826,12 +994,12 @@ class DownloaderUI(ctk.CTk):
                             self._log("  (running in detached console window)\n", tag="dim")
                         else:
                             self._log(
-                                "  (no terminal emulator found — running without a "
+                                "  (no terminal emulator found. Running without a "
                                 "detached console)\n", tag="dim")
                             self._active_proc = subprocess.Popen(dl_cmd)
                     rc = self._active_proc.wait()
                 else:
-                    # Hidden child — either the bundled .exe self-invoking in
+                    # Hidden child. Either the bundled .exe self-invoking in
                     # runner mode, or `python gui.py --gui-runner …` in source
                     # mode. Killable instantly via Stop.
                     cmd = self._self_invoke_cmd(
@@ -864,7 +1032,7 @@ class DownloaderUI(ctk.CTk):
 
         else:
             # Loop completed without break
-            summary = f"Done — {completed} succeeded"
+            summary = f"Done. {completed} succeeded"
             if failed:
                 summary += f", {failed} failed"
             self._log(f"\n{'═' * 60}\n  {summary}\n{'═' * 60}\n")
