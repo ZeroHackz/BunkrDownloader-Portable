@@ -15,13 +15,11 @@ This version focuses on providing an user-friendly **Graphical User Interface (G
 
 ## ✨ Features
 
-This fork keeps the original downloader core and adds a desktop GUI plus portable builds for Windows and Linux.
-
 - Include and exclude filename filters
 - Parallel album downloads with resume support
-- Paste, browse, and open folder buttons in the GUI
-- Settings for save folder, connections, retries, rate limit, and more
-- Detailed CLI window with Rich progress bars
+- Paste, browse, and open folder buttons
+- Settings for save folder, connections, retries, and more
+- Core CLI still supported, see [here](https://github.com/Lysagxra/BunkrDownloader#single-download)
 
 ## 💻 How to Use
 
@@ -30,8 +28,6 @@ This fork keeps the original downloader core and adds a desktop GUI plus portabl
 3. Pick a mode:
    - **Single URL**: paste a link and click **Download**.
    - **Batch from file**: choose a `.txt` file with one URL per line, then click **Download**.
-
-On Windows you can also use the `.msi` installer.
 
 ## 🛠️ Development
 
