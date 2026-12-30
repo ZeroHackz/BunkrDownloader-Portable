@@ -48,8 +48,6 @@ The exe will be in `dist\BunkrDownloaderPortableGUI.exe`.
 
 ### Linux
 
-Requires Python 3.10+ and Tk. Install your distro's Tk package if needed.
-
 ```bash
 ./setup_launcher.sh
 ./launch_gui.sh
