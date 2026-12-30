@@ -53,23 +53,9 @@ Requires Python 3.10+ and Tk. Install your distro's Tk package if needed.
 ```bash
 ./setup_launcher.sh
 ./launch_gui.sh
-./launch_cli.sh <url>
-```
-
-To build the portable AppImage:
-
-```bash
 ./build.sh
-
 ./dist/BunkrDownloader-x86_64.AppImage
-./dist/BunkrDownloader-x86_64.AppImage --cli <url>
 ```
-
-The AppImage includes both the GUI and CLI.
-
-## CLI Usage
-
-The original CLI is still available. See the [upstream README](https://github.com/Lysagxra/BunkrDownloader/blob/main/README.md) for usage and flags.
 
 ## Logging
 
