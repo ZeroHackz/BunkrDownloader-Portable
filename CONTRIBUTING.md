@@ -1,70 +1,45 @@
 # Contributing
 
-First of all, thank you for considering contributing! We welcome contributions from everyone, including bug reports, feature requests, documentation improvements, and code enhancements.
+Thanks for taking the time to help improve Bunkr Downloader Portable GUI.
 
-This document outlines the process and guidelines to ensure smooth collaboration.
+## Issues
 
-## How to Contribute
+- For bugs, include what you did, what you expected, and what happened.
+- Add your OS and app version when relevant.
+- Check `session.log` for errors and include the useful lines. Remove anything private first.
+- For larger features, open an issue first so we can agree on the approach.
 
-### 1. Fork the Repository
-Create a personal fork of the repository and clone it to your local machine.
+## Development setup
+
+Fork the repo, then clone your fork.
+
+Windows:
+
+```bat
+setup_launcher.bat
+```
+
+Linux:
 
 ```bash
-git clone https://github.com/your-username/your-repo.git
+./setup_launcher.sh
 ```
 
-### 2. Create a Branch
+See the [README](README.md) for build and run commands.
 
-Always create a new branch for your work. Use descriptive branch names:
+## Branches
 
-```bash
-git checkout -b feature/my-new-feature
-git checkout -b bugfix/fix-issue-123
-```
+Branch off `development/latest` and open your pull request against `development/latest`.
 
-### 3. Follow the Code Style
+`main` is a mirror of the original repo. `release/latest` is for releases, so please don't target either branch with feature work.
 
-We use **Ruff** for linting and code formatting. Please make sure your code follows these rules, provided in `ruff.toml`:
+## Pull requests
 
-```toml
-[lint]
-select = ["ALL"]
-line-length = 88
-```
+- Keep changes focused and easy to review.
+- Write a clear title and description.
+- Explain how you tested it.
+- Add a screenshot for GUI changes.
+- Run the tests in `tests/` if your change touches download or resume behavior.
+- Follow the existing code style.
 
-Ensure all code passes Ruff checks before committing:
-
-```bash
-ruff check .
-```
-
-### 4. Write Clear Commits
-
-- Use concise commit messages (less than 50 characters for the title).
-- Include a more detailed description if needed.
-
-Example:
-```
-Add new utility function for matrix inversion
-
-This function handles small matrices with optimized performance and includes comprehensive tests.
-```
-
-### 5. Testing
-
-If applicable, write tests for your code. Make sure all existing and new tests pass before creating a pull request.
-
-### 6. Pull Requests
-
-1. Push your branch to your fork.
-2. Open a pull request (PR) against the `main` branch of this repository.
-3. Provide a clear description of what your PR changes and why.
-4. Respond to any feedback and make updates if necessary.
-
-### 7. Reporting Issues
-
-If you find a bug or want to suggest a feature, please open an issue with a descriptive title and details about the problem.
-
-## Thank You
-
-Your contributions help make this project better and more useful for everyone. We appreciate your time and effort!
+Thanks for helping out.
